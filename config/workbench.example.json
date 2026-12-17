@@ -1,0 +1,14 @@
+{
+  "python": "",
+  "work_root": "",
+  "state_root": "",
+  "scan_dirs": [
+    "/absolute/path/to/datasets",
+    "/absolute/path/to/more/datasets"
+  ],
+  "output_dirs": [
+    "/absolute/path/to/clean_datasets"
+  ],
+  "scan_ttl_s": 300,
+  "viz_command": []
+}

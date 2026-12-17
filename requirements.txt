@@ -1,0 +1,6 @@
+# Core pipeline dependencies.  LeRobot and torch are environment-specific;
+# install them according to your robot/dataset stack (e.g. `pip install -e .` of LeRobot).
+numpy
+pyarrow
+pillow
+av

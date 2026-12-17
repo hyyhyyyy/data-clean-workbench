@@ -1,0 +1,23 @@
+# Local runtime state (manifests / reports / archives / reviews / logs)
+runtime/
+
+# Machine-specific config (only the example config is versioned)
+config/workbench.json
+config/*.local.json
+config/*.tmp
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Test / editor / OS temp files
+tests/_tmp/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
