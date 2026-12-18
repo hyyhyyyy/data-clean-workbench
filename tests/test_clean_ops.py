@@ -224,6 +224,31 @@ class CleanOpsTests(unittest.TestCase):
         self.assertTrue(ok, msg)
         self.assertIn(str(self.root / "state" / "reports" / "raw_audit_beta.json"), cmd)
 
+    def test_wait_persists_progress_before_publishing_finish(self):
+        class FakeProc:
+            def wait(self):
+                return 0
+
+        class FakeFh:
+            def close(self):
+                return None
+
+        job = clean_ops.CleanJob()
+        job.info = {"step": "audit", "params": {"source": "alpha"}, "log_path": "x.log"}
+        seen = []
+        original = clean_ops._record_job_success
+
+        def fake_record(info):
+            seen.append(job.info.get("returncode"))
+
+        clean_ops._record_job_success = fake_record
+        try:
+            job._wait(FakeProc(), FakeFh(), job.info)
+        finally:
+            clean_ops._record_job_success = original
+        self.assertEqual(seen, [None], "progress must be written before returncode=0 is visible")
+        self.assertEqual(job.info["returncode"], 0)
+
     @unittest.skipUnless(__import__("importlib").util.find_spec("pyarrow"), "pyarrow required for provenance")
     def test_qc_command_uses_config_dirs(self):
         cfg = self._cfg()

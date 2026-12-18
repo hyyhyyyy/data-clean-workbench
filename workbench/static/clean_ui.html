@@ -295,7 +295,7 @@
     verify: "技术硬校验", pack: "打包 tar.zst + sha256"
   };
   let state = null, selected = null, activeStep = 0, timer = null, taskFor = null;
-  let scanFilterVal = "", jobWasRunning = false;
+  let scanFilterVal = "", jobWasRunning = false, pendingAdvance = false, settleTimer = null;
 
   const esc = (s) => String(s == null ? "" : s)
     .replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
@@ -567,6 +567,21 @@
       ? ("当前数据集：" + selected + " · 已完成 " + doneCount + "/7 步")
       : "未选择数据集";
 
+    const job = st.job || {};
+    const busy = !!job.running;
+    const wasRunning = jobWasRunning;
+    const needSettle = wasRunning || pendingAdvance;
+    // Advance once when a job launched from this page finishes.  This also
+    // covers very fast jobs that finish before the first poll observes busy.
+    if (pendingAdvance && !busy && job.returncode === 0 && selected) {
+      const cur = (p.current || "audit");
+      const idx = STEP_IDS.indexOf(cur);
+      activeStep = idx >= 0 ? idx : Math.min(STEP_IDS.length - 1, doneCount);
+      pendingAdvance = false;
+    } else if (!busy && job.returncode != null && job.returncode !== 0) {
+      pendingAdvance = false;
+    }
+
     let maxUnlocked = 0;
     for (let i = 0; i < STEP_IDS.length; i++) {
       if (stepUnlocked(i)) maxUnlocked = i; else break;
@@ -574,8 +589,6 @@
     if (activeStep > maxUnlocked) activeStep = maxUnlocked;
     if (activeStep < 0 || activeStep >= STEP_IDS.length) activeStep = 0;
 
-    const job = st.job || {};
-    const busy = !!job.running;
     const stepper = $("stepper");
     stepper.innerHTML = "";
     STEP_IDS.forEach((sid, i) => {
@@ -671,14 +684,15 @@
     setBtn("btnVerify", commonDisabled || !stepDone("rebuild"));
     setBtn("btnPack", commonDisabled || !stepDone("verify"));
 
-    if (jobWasRunning && !busy && job.returncode === 0 && selected) {
-      const cur = (state.progress[selected] || {}).current || "audit";
-      const idx = STEP_IDS.indexOf(cur);
-      if (idx >= 0) activeStep = idx;
-    }
     jobWasRunning = busy;
-    if (busy && !timer) timer = setInterval(poll, 2000);
+    if (busy && !timer) timer = setInterval(poll, 1500);
     else if (!busy && timer) { clearInterval(timer); timer = null; }
+    // One delayed reconciliation poll after completion, in case the first
+    // response straddled the job-finished/progress-write boundary.
+    if (!busy && needSettle) {
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => { settleTimer = null; poll(); }, 700);
+    }
   }
 
   async function post(path, body) {
@@ -689,6 +703,7 @@
       });
       const data = await r.json();
       setMsg(data.message || (data.ok ? "完成" : "失败"), data.ok ? "ok" : "err");
+      if (path === "run" && data && data.ok) pendingAdvance = true;
       await poll();
       return data;
     } catch (e) {

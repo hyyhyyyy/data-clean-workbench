@@ -1047,26 +1047,33 @@ class CleanJob:
                 "returncode": None,
                 "message": "已启动",
             }
-        threading.Thread(target=self._wait, args=(proc, fh), daemon=True).start()
+            job_info = self.info
+        threading.Thread(target=self._wait, args=(proc, fh, job_info), daemon=True).start()
         return True, f"{meta['label']} 已启动（pid={proc.pid}，日志 {log_path.name}）"
 
-    def _wait(self, proc: subprocess.Popen, fh) -> None:
+    def _wait(self, proc: subprocess.Popen, fh, job_info: dict | None = None) -> None:
+        job_info = job_info if job_info is not None else self.info
         rc = proc.wait()
         try:
             fh.close()
         except Exception:
             pass
-        with self.lock:
-            self.info["returncode"] = rc
-            self.info["finished_at"] = time.time()
-            self.info["message"] = "完成（退出码 0）" if rc == 0 else f"失败（退出码 {rc}）"
+        # Persist the completed step BEFORE publishing returncode=0.  status()
+        # snapshots JOB.status() first and progress second; this ordering makes
+        # "job finished" impossible to observe without the matching progress.
         if rc == 0:
+            snapshot = dict(job_info)
+            snapshot["returncode"] = rc
             try:
-                _record_job_success(dict(self.info))
+                _record_job_success(snapshot)
             except Exception:
                 # A progress-write failure must not crash the watcher thread or
                 # hide the job's return code.
                 pass
+        with self.lock:
+            job_info["returncode"] = rc
+            job_info["finished_at"] = time.time()
+            job_info["message"] = "完成（退出码 0）" if rc == 0 else f"失败（退出码 {rc}）"
 
     def stop(self) -> tuple[bool, str]:
         with self.lock:
@@ -1373,6 +1380,10 @@ def _build_command(step: str, params: dict, cfg: dict):
 # --------------------------------------------------------------------------
 def status() -> dict:
     cfg = load_config()
+    # Snapshot the job before reading progress.  Combined with _wait() writing
+    # progress before publishing returncode, a finished job always comes with
+    # its completed-step state in the same response (no stale locked buttons).
+    job = JOB.status()
     env = env_check(cfg)
     datasets = scan_datasets(cfg)
     keep_meta = keep_file_meta(cfg)
@@ -1408,5 +1419,5 @@ def status() -> dict:
             {"id": key, "label": label} for key, label in FORMATS.items()
         ],
         "progress": progress,
-        "job": JOB.status(),
+        "job": job,
     }
