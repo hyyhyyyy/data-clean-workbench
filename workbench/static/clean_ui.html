@@ -6,9 +6,9 @@
 <title>数据清洗 · 通用工作台</title>
 <style>
   :root{
-    --bg:#10151c; --panel:#172029; --panel2:#1e2934; --line:#2b3a48;
+    --bg:#10151c; --panel:#172029; --panel2:#1e2934; --panel3:#141c24; --line:#2b3a48;
     --fg:#e6edf3; --muted:#8b9cad; --ok:#3fb950; --warn:#d29922;
-    --bad:#f85149; --accent:#2f81f7;
+    --bad:#f85149; --accent:#2f81f7; --accent2:#1b64d1;
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--fg);
@@ -25,7 +25,7 @@
   .card h2{margin:0 0 12px;font-size:13px;color:var(--muted);font-weight:600;
            text-transform:uppercase;letter-spacing:.06em}
   table.kv{width:100%;border-collapse:collapse;font-size:13px}
-  table.kv th{text-align:left;color:var(--muted);font-weight:400;padding:4px 0;width:88px;
+  table.kv th{text-align:left;color:var(--muted);font-weight:400;padding:4px 0;width:110px;
               vertical-align:top}
   table.kv td{padding:4px 0;font-family:Consolas,monospace;word-break:break-all}
   .ok{color:var(--ok)} .err{color:var(--bad)} .warn{color:var(--warn)} .muted{color:var(--muted)}
@@ -33,16 +33,19 @@
   label.field > span{display:block;font-size:12px;color:var(--muted);margin-bottom:5px}
   input[type=text],select,textarea{width:100%;padding:8px 10px;background:var(--panel2);color:var(--fg);
        border:1px solid var(--line);border-radius:6px;font-size:13px;font-family:Consolas,monospace}
+  input[type=checkbox]{vertical-align:-2px;margin-right:6px}
+  input:disabled,select:disabled{opacity:.55;cursor:not-allowed}
   textarea{resize:vertical;line-height:1.5}
   .dir-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
   @media(max-width:900px){.dir-grid{grid-template-columns:1fr}}
   input[readonly]{opacity:.85}
-  .buttons{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
+  .buttons{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;align-items:center}
   button{padding:9px 12px;font-size:13px;font-weight:600;border-radius:6px;cursor:pointer;
          border:1px solid var(--line);background:var(--panel2);color:var(--fg);font-family:inherit}
   button:hover:not(:disabled){filter:brightness(1.15)}
   button:disabled{opacity:.4;cursor:not-allowed}
   .btn-go{background:var(--ok);color:#06240d;border-color:transparent}
+  .btn-primary{background:var(--accent);color:#fff;border-color:transparent}
   .btn-stop{background:var(--bad);color:#fff;border-color:transparent}
   .ds-list{display:flex;flex-direction:column;gap:8px;max-height:520px;overflow:auto}
   .ds-item{display:block;padding:9px 11px;cursor:pointer;background:var(--panel2);
@@ -67,6 +70,41 @@
           font:11px/1.45 Consolas,"Courier New",monospace;color:#b6c2cf;
           white-space:pre-wrap;word-break:break-all}
   .wide{grid-column:1 / -1}
+
+  /* 7-step pipeline */
+  .proc-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+  .proc-sub{color:var(--muted);font-size:12px}
+  .stepper{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:14px 0 16px}
+  @media(max-width:1100px){.stepper{grid-template-columns:repeat(4,minmax(0,1fr))}}
+  @media(max-width:700px){.stepper{grid-template-columns:1fr 1fr}}
+  .step-chip{position:relative;text-align:left;padding:9px 9px 8px;border-radius:7px;
+             background:var(--panel2);border:1px solid var(--line);cursor:pointer;
+             color:var(--fg);min-height:72px;display:flex;flex-direction:column;gap:4px;font-weight:500}
+  .step-chip:hover:not(.locked){border-color:var(--accent)}
+  .step-chip .num{font-size:11px;color:var(--muted);font-family:Consolas,monospace}
+  .step-chip .lbl{font-size:12px;line-height:1.3}
+  .step-chip .st{font-size:10.5px;margin-top:auto;font-weight:600}
+  .step-chip.done{border-color:rgba(63,185,80,.65);background:rgba(63,185,80,.09)}
+  .step-chip.done .num,.step-chip.done .st{color:var(--ok)}
+  .step-chip.active{box-shadow:0 0 0 2px rgba(47,129,247,.45);border-color:var(--accent);background:rgba(47,129,247,.12)}
+  .step-chip.active .st{color:#8fc7ff}
+  .step-chip.running{border-color:var(--warn);background:rgba(210,153,34,.12)}
+  .step-chip.running .st{color:var(--warn)}
+  .step-chip.locked{opacity:.45;cursor:not-allowed}
+  .step-panel{display:none;border:1px solid var(--line);border-radius:8px;padding:14px 16px;
+              background:var(--panel3);margin-top:10px}
+  .step-panel.active{display:block}
+  .step-panel h3{margin:0 0 8px;font-size:14px}
+  .step-panel .lead{margin:0 0 12px;color:var(--muted);font-size:12.5px}
+  .panel-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:900px){.panel-grid{grid-template-columns:1fr}}
+  .banner{border:1px solid var(--line);background:var(--panel2);border-radius:6px;
+          padding:8px 10px;font-size:12px;color:var(--muted);margin-top:8px}
+  .banner b{color:var(--fg)}
+  .task-box{border:1px solid var(--line);border-radius:6px;padding:10px 12px;margin:10px 0;background:var(--panel2)}
+  .task-box .kv-row{display:flex;gap:8px;font-size:12px;margin-bottom:6px;color:var(--muted);flex-wrap:wrap}
+  .task-box .kv-row code{color:var(--fg);font-family:Consolas,monospace;word-break:break-all}
+  .keep-current{font-family:Consolas,monospace;color:var(--muted);font-size:11.5px;margin-top:4px}
 </style>
 </head>
 <body>
@@ -84,7 +122,7 @@
         <textarea id="scanDirsEdit" rows="4" placeholder="/path/to/datasets&#10;/another/datasets/root"></textarea>
       </label>
       <label class="field">
-        <span>输出目录（每行一个；重建 / 改 task 时可从中选择，路径会自动创建）</span>
+        <span>输出目录（每行一个；重建 / 导出时可从中选择，路径会自动创建）</span>
         <textarea id="outDirsEdit" rows="4" placeholder="/path/to/clean_datasets"></textarea>
       </label>
     </div>
@@ -102,6 +140,7 @@
       <tr><th>解释器</th><td id="envPy">–</td></tr>
       <tr><th>torch</th><td id="envTorch">–</td></tr>
       <tr><th>lerobot</th><td id="envLerobot">–</td></tr>
+      <tr><th>ffmpeg</th><td id="envFfmpeg">–</td></tr>
       <tr><th>扫描目录</th><td id="scanDirs">–</td></tr>
       <tr><th>输出目录</th><td id="outDirs">–</td></tr>
       <tr><th>配置文件</th><td id="cfgPath">–</td></tr>
@@ -138,58 +177,105 @@
   </section>
 
   <section class="card wide">
-    <h2>处理参数</h2>
-    <label class="field">
-      <span>数据源（点上方卡片选择）</span>
-      <input id="source" type="text" readonly placeholder="未选择">
-    </label>
-    <label class="field">
-      <span>输出位置（从已配置的输出目录中选择）</span>
-      <select id="outDir"></select>
-    </label>
-    <label class="field">
-      <span>输出数据集名（字母/数字/点/下划线/连字符，≤64）</span>
-      <input id="outName" type="text" placeholder="例如 my_dataset_clean">
-    </label>
-    <p id="outHint" class="note"></p>
-    <label class="field">
-      <span>keep-file（重建时可指定；记录的是原始数据集的旧 episode ID）</span>
-      <select id="keepFile"><option value="">不指定（保留全部）</option></select>
-    </label>
-    <div class="buttons">
-      <button id="btnAudit">① 只读审计</button>
-      <button id="btnQc">② QC 信号 + 素材</button>
-      <button id="btnReview" class="btn-go">③ 人工复核</button>
-      <button id="btnKeep">④ 导出 keep 清单</button>
-      <button id="btnRebuild" class="btn-go">⑤ 重建</button>
-      <button id="btnVerify">⑥ 技术校验</button>
-      <button id="btnPack">⑦ 打包（可选）</button>
+    <input id="source" type="hidden" value="">
+    <div class="proc-head">
+      <div>
+        <h2 style="margin-bottom:4px">清洗流程（7 步）</h2>
+        <div class="proc-sub">按顺序完成，每一步完成后才会解锁下一步；状态按数据集持久化保存。</div>
+      </div>
+      <div class="proc-sub" id="pipelineSummary">未选择数据集</div>
     </div>
-    <p class="note">顺序：① 审计 → ② 生成 QC 与复核素材（画面接触表）→ ③ 在复核页标 KEEP/DROP → ④ 导出 keep → ⑤ 重建 → ⑥ 校验。<b>只有 DROP 会被剔除，UNSURE 与未判定按保留处理。</b><br>
-      每次点 ④ 都会新建一份 <code>keep_original_episode_ids_&lt;数据集&gt;_&lt;年月日_时分秒&gt;.txt</code>，旧清单保留不覆盖；下拉框按数据集分组、新的在前。</p>
-    <p id="msg" class="msg"></p>
-  </section>
+    <div id="stepper" class="stepper"></div>
 
-  <section class="card wide">
-    <h2>任务语言提示（task）</h2>
-    <table class="kv">
-      <tr><th>数据集</th><td id="taskSrc">–</td></tr>
-      <tr><th>当前 task</th><td id="taskNow">–</td></tr>
-      <tr><th>任务条数</th><td id="taskCount">–</td></tr>
-    </table>
-    <label class="field">
-      <span>新的任务提示（英文单行，≤120 字符，仅 ASCII）</span>
-      <input id="taskText" type="text" maxlength="120" placeholder="e.g. put the can into the box">
-    </label>
-    <label class="field">
-      <span>另存为新副本（默认 &lt;数据源&gt;_task_v2）</span>
-      <input id="taskOut" type="text" placeholder="例如 my_dataset_task_v2">
-    </label>
-    <p id="taskHint" class="note"></p>
-    <div class="buttons">
-      <button id="btnSetTask" class="btn-go">保存为新副本</button>
+    <div class="step-panel" id="panel-audit">
+      <h3>① 只读审计</h3>
+      <p class="lead">检查 meta/info.json 与 parquet 实际行数 / 视频元数据，输出审计报告；不会修改源数据集。</p>
+      <div class="buttons"><button id="btnAudit" class="btn-go">① 执行只读审计</button></div>
     </div>
-    <p class="note">只重写 meta/tasks.parquet 里的 task 文本并整套另存：meta/ 与 data/ 复制，videos/ 走硬链接（实测 0.7 GB 数据集只多占 3 MB 左右；卡片上的 GB 会把硬链接重复计数）。<b>源数据集全程只读</b>。对照表写入 manifests/task_prompt_map.json。</p>
+
+    <div class="step-panel" id="panel-qc">
+      <h3>② QC 信号 + 复核素材</h3>
+      <p class="lead">生成客观 QC 信号（时长离群、action 跳变、长静止）与最多 3 相机的接触表，并生成人工复核页。</p>
+      <div class="buttons"><button id="btnQc" class="btn-go">② 生成 QC 与复核素材</button></div>
+    </div>
+
+    <div class="step-panel" id="panel-review">
+      <h3>③ 人工复核</h3>
+      <p class="lead">在复核页逐集查看接触表并标记 KEEP / DROP / UNSURE。<b>只有标为 DROP 的 episode 会被剔除</b>，UNSURE 与未判定按保留处理。</p>
+      <div class="buttons">
+        <button id="btnReview" class="btn-primary">③ 打开复核页</button>
+        <button id="btnReviewDone" class="btn-go">✓ 标记人工复核完成</button>
+      </div>
+      <p class="note">复核完成后回到本页点击「标记人工复核完成」，即可解锁第④步。</p>
+    </div>
+
+    <div class="step-panel" id="panel-keep">
+      <h3>④ 导出 keep 清单</h3>
+      <p class="lead">按当前复核决策导出原始 episode ID 清单。每次导出都会生成带时间戳的新文件，旧清单保留不覆盖；支持不连续 episode ID。</p>
+      <div class="buttons"><button id="btnKeep" class="btn-go">④ 导出 keep 清单</button></div>
+      <div class="banner" id="keepCurrent">当前数据集尚未导出 keep 清单</div>
+    </div>
+
+    <div class="step-panel" id="panel-rebuild">
+      <h3>⑤ 重建（可选修改任务提示 / 格式转换）</h3>
+      <p class="lead">按 keep 清单重建干净副本，源数据集只读。任务语言提示与输出格式均为可选设置，留空/默认即保持原样。</p>
+      <div class="panel-grid">
+        <label class="field">
+          <span>输出位置（从已配置的输出目录中选择）</span>
+          <select id="outDir"></select>
+        </label>
+        <label class="field">
+          <span>输出数据集名（字母/数字/点/下划线/连字符，≤64）</span>
+          <input id="outName" type="text" placeholder="例如 my_dataset_clean">
+        </label>
+      </div>
+      <p id="outHint" class="note"></p>
+      <label class="field" style="margin-top:10px">
+        <span>keep-file（记录原始数据集的旧 episode ID；支持不连续 episode）</span>
+        <select id="keepFile"><option value="">不指定（保留全部）</option></select>
+      </label>
+
+      <div class="task-box">
+        <div class="kv-row"><span>数据集：</span><code id="taskSrc">–</code></div>
+        <div class="kv-row"><span>当前 task：</span><code id="taskCurrent">–</code><span id="taskCount"></span></div>
+        <label style="font-size:12.5px;display:block;margin-bottom:7px">
+          <input id="taskEnable" type="checkbox"> 修改任务语言提示（可选）
+        </label>
+        <label class="field" style="margin-bottom:4px">
+          <span>新的任务提示（启用后生效；英文单行，≤120 字符，仅 ASCII）</span>
+          <input id="taskText" type="text" maxlength="120" placeholder="e.g. put the can into the box">
+        </label>
+        <p id="taskHint" class="note"></p>
+      </div>
+
+      <label class="field">
+        <span>输出格式转换（可选）</span>
+        <select id="outFormat"></select>
+      </label>
+      <p id="formatHint" class="note"></p>
+
+      <div class="buttons">
+        <button id="btnRebuild" class="btn-go">⑤ 开始重建</button>
+      </div>
+      <div class="banner" id="rebuildResult">尚未重建</div>
+    </div>
+
+    <div class="step-panel" id="panel-verify">
+      <h3>⑥ 技术校验</h3>
+      <p class="lead">对第⑤步产物进行硬校验；如果第⑤步选择了 OpenPI 兼容格式，会自动使用对应的 v2.0 布局校验脚本。</p>
+      <div class="banner" id="verifyTarget">尚未重建</div>
+      <div class="buttons"><button id="btnVerify" class="btn-go">⑥ 技术校验</button></div>
+      <div class="banner" id="verifyResult">尚未校验</div>
+    </div>
+
+    <div class="step-panel" id="panel-pack">
+      <h3>⑦ 打包（可选）</h3>
+      <p class="lead">把第⑥步校验通过的产物打包为 tar.zst 并生成同目录 sha256 文件。</p>
+      <div class="banner" id="packTarget">尚未校验通过</div>
+      <div class="buttons"><button id="btnPack">⑦ 打包（可选）</button></div>
+    </div>
+
+    <p id="msg" class="msg"></p>
   </section>
 
   <section class="card wide">
@@ -201,8 +287,15 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  let state = null, selected = null, timer = null, taskFor = null;
-  let scanFilterVal = "";
+  const STEP_IDS = ["audit", "qc", "review", "keep", "rebuild", "verify", "pack"];
+  const STEP_NUMS = ["①", "②", "③", "④", "⑤", "⑥", "⑦"];
+  const STEP_FALLBACK_LABELS = {
+    audit: "只读审计", qc: "QC 信号 + 复核素材", review: "人工复核",
+    keep: "导出 keep 清单", rebuild: "重建（可改 task / 转格式）",
+    verify: "技术硬校验", pack: "打包 tar.zst + sha256"
+  };
+  let state = null, selected = null, activeStep = 0, timer = null, taskFor = null;
+  let scanFilterVal = "", jobWasRunning = false;
 
   const esc = (s) => String(s == null ? "" : s)
     .replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
@@ -210,6 +303,36 @@
   function setMsg(t, cls) {
     $("msg").textContent = t || "";
     $("msg").className = "msg " + (cls || "");
+  }
+
+  function stepMeta(id) {
+    return ((state && state.steps) || []).find(s => s.id === id)
+      || { id, label: STEP_FALLBACK_LABELS[id] || id, optional: id === "pack" };
+  }
+
+  function progress() {
+    if (!state || !state.progress || !selected) {
+      return { dataset: selected, steps: {}, completed: [], current: "audit" };
+    }
+    return state.progress[selected]
+      || { dataset: selected, steps: {}, completed: [], current: "audit" };
+  }
+
+  function stepDone(id) {
+    return (progress().completed || []).includes(id);
+  }
+
+  function stepRec(id) {
+    return ((progress().steps || {})[id]) || null;
+  }
+
+  function stepUnlocked(i) {
+    if (i === 0) return true;
+    return stepDone(STEP_IDS[i - 1]);
+  }
+
+  function curDataset() {
+    return ((state && state.datasets) || []).find(d => d.name === selected) || null;
   }
 
   async function poll() {
@@ -223,35 +346,96 @@
     render();
   }
 
+  function syncTaskInputs(force) {
+    const ds = curDataset();
+    if (!ds) {
+      $("taskSrc").textContent = "未选择（点上方卡片）";
+      $("taskCurrent").textContent = "–";
+      $("taskCount").textContent = "";
+      return;
+    }
+    const tasks = ds.tasks || (ds.task ? [ds.task] : []);
+    $("taskSrc").textContent = ds.name;
+    $("taskCurrent").textContent = tasks.length ? tasks[0] : "（未声明 / 无 tasks.parquet）";
+    $("taskCount").textContent = tasks.length ? "（任务条数：" + tasks.length + "）" : "";
+    if (force || taskFor !== ds.name) {
+      taskFor = ds.name;
+      $("taskText").value = tasks[0] || "";
+      $("taskEnable").checked = false;
+      $("taskText").disabled = true;
+      $("outFormat").value = "lerobot_v3";
+    }
+  }
+
+  function outHint() {
+    const n = $("outName").value.trim(), h = $("outHint");
+    if (!n) { h.textContent = ""; return; }
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(n)) {
+      h.textContent = "名称不合法：只能用字母/数字/点/下划线/连字符，且以字母或数字开头";
+      h.className = "note err"; return;
+    }
+    const dir = $("outDir").value;
+    if (!dir) { h.textContent = "请先在「目录配置」中添加并选择输出目录"; h.className = "note err"; return; }
+    h.textContent = "将写入：" + dir + "/" + n;
+    h.className = "note";
+  }
+
+  function taskHint() {
+    const h = $("taskHint");
+    if (!$("taskEnable").checked) {
+      h.textContent = "不修改任务提示（可选）";
+      h.className = "note";
+      return;
+    }
+    const t = $("taskText").value.trim();
+    const bad = (m) => { h.textContent = m; h.className = "note err"; };
+    if (!t) return bad("任务提示不能为空");
+    if (t.length > 120) return bad("任务提示 " + t.length + " 字符，超过上限 120");
+    if (!/^[\x20-\x7E]+$/.test(t)) return bad("只允许 ASCII 可见字符（英文/数字/常用标点）");
+    h.textContent = "重建时将整库任务提示改为：「" + t + "」（" + t.length + " 字符）";
+    h.className = "note ok";
+  }
+
+  function formatHint() {
+    const h = $("formatHint");
+    const v = $("outFormat").value;
+    if (v === "openpi_v21") {
+      h.textContent = "将先重建 LeRobot v3，再转换为 OpenPI 兼容的 LeRobot v2.0 布局（逐 episode parquet + 逐集逐相机 mp4）。需要整库单一任务提示；视频会重新编码，耗时更长。";
+      h.className = "note warn";
+    } else {
+      h.textContent = "默认：保持重建后的 LeRobot v3 原始格式。";
+      h.className = "note";
+    }
+  }
+
   function render() {
+    if (!state) return;
     const st = state, env = st.env || {}, d = env.detail || {};
     $("envState").innerHTML = env.ok ? '<b class="ok">就绪</b>'
       : '<b class="err">未就绪</b> ' + esc((env.missing || []).join(" / "));
     $("envPy").textContent = (d.python || "?") + "  " + (env.python_path || "");
     $("envTorch").textContent = d.torch ? d.torch + (d.cuda ? "  (CUDA)" : "  (CPU only)") : "缺失";
     $("envLerobot").textContent = d.lerobot || "缺失";
+    $("envFfmpeg").textContent = d.ffmpeg || "缺失";
     $("scanDirs").textContent = (st.config.scan_dirs || []).join("   ") || "（未配置）";
     $("outDirs").textContent = (st.config.output_dirs || []).join("   ") || "（未配置）";
     $("cfgPath").textContent = st.config.config_path || "（使用默认配置，保存后创建）";
 
-    // keep editors in sync with server config without clobbering active typing
     const scanEd = $("scanDirsEdit"), outEd = $("outDirsEdit");
     if (document.activeElement !== scanEd) scanEd.value = (st.config.scan_dirs || []).join("\n");
     if (document.activeElement !== outEd) outEd.value = (st.config.output_dirs || []).join("\n");
 
-    // scan-location filter
     const scanDirs = st.config.scan_dirs || [];
     if (scanFilterVal && !scanDirs.includes(scanFilterVal)) scanFilterVal = "";
     const sf = $("scanFilter");
     sf.innerHTML = '<option value="">全部扫描位置</option>';
-    scanDirs.forEach((d) => {
+    scanDirs.forEach((dir) => {
       const o = document.createElement("option");
-      o.value = d; o.textContent = d;
-      if (d === scanFilterVal) o.selected = true;
+      o.value = dir; o.textContent = dir;
+      if (dir === scanFilterVal) o.selected = true;
       sf.appendChild(o);
     });
 
-    // output directory selector
     const outDirs = st.config.output_dirs || [];
     const od = $("outDir"), prevOut = od.value;
     od.innerHTML = "";
@@ -260,13 +444,23 @@
       o.value = ""; o.textContent = "（请先在上方配置输出目录）";
       od.appendChild(o);
     } else {
-      outDirs.forEach((d) => {
+      outDirs.forEach((dir) => {
         const o = document.createElement("option");
-        o.value = d; o.textContent = d;
+        o.value = dir; o.textContent = dir;
         od.appendChild(o);
       });
       if (prevOut && outDirs.includes(prevOut)) od.value = prevOut;
     }
+
+    const formats = st.formats || [{ id: "lerobot_v3", label: "保持 LeRobot v3" }];
+    const fmtSel = $("outFormat"), prevFmt = fmtSel.value;
+    fmtSel.innerHTML = "";
+    formats.forEach((f) => {
+      const o = document.createElement("option");
+      o.value = f.id; o.textContent = f.label;
+      fmtSel.appendChild(o);
+    });
+    fmtSel.value = (prevFmt && formats.some(f => f.id === prevFmt)) ? prevFmt : "lerobot_v3";
 
     const box = $("dsList"), allList = st.datasets || [];
     const list = allList.filter(ds => !scanFilterVal || ds.scan_root === scanFilterVal);
@@ -285,8 +479,11 @@
             : '<span class="ds-badge ok">一致</span>');
       const f = (v) => (v == null ? "?" : v);
       const tasks = ds.tasks || (ds.task ? [ds.task] : []);
+      const dsProg = (st.progress || {})[ds.name] || { completed: [] };
+      const doneN = (dsProg.completed || []).length;
       el.innerHTML =
-        '<div class="ds-head"><span class="ds-name">' + esc(ds.name) + '</span>' + badge + '</div>'
+        '<div class="ds-head"><span class="ds-name">' + esc(ds.name) + '</span>'
+        + '<span>' + badge + ' <span class="ds-badge unk">' + doneN + '/7 步</span></span></div>'
         + '<div class="ds-meta">info ' + f(ds.episodes) + ' ep / ' + f(ds.frames) + ' fr'
         + '  ·  实际 ' + f(ds.actual_episodes) + ' ep / ' + f(ds.actual_frames) + ' fr'
         + '  ·  ' + f(ds.fps) + ' fps  ·  ' + f(ds.state_dim) + '/' + f(ds.action_dim)
@@ -299,24 +496,33 @@
         + ((ds.warnings || []).length
             ? '<div class="ds-warn">' + ds.warnings.map(esc).join("；") + '</div>' : '');
       el.onclick = () => {
+        const changed = selected !== ds.name;
         selected = ds.name;
-        $("source").value = ds.name;
+        $("source") && ($("source").value = ds.name);
         if (!$("outName").value) {
           $("outName").value = ds.name.replace(/_live_v\d+$/, "").replace(/_v\d+$/, "") + "_clean";
         }
-        outHint();
+        if (changed) {
+          const p = (st.progress || {})[ds.name] || { completed: [], current: "audit" };
+          const idx = STEP_IDS.indexOf(p.current || "audit");
+          activeStep = idx >= 0 ? idx : STEP_IDS.length - 1;
+          taskFor = null;
+          $("keepFile").dataset.sig = "";
+          $("keepFile").value = "";
+          syncTaskInputs(true);
+        }
+        outHint(); taskHint(); formatHint();
         render();
       };
       box.appendChild(el);
     });
 
-    syncTaskCard();
-
+    // keep-file selector (preserves non-contiguous episode IDs as-is)
     const kf = $("keepFile");
     const metas = st.keep_file_meta || (st.keep_files || []).map(n => ({ name: n }));
     const curDs = curDataset();
     const dsMax = curDs && curDs.max_episode_index != null ? curDs.max_episode_index : null;
-    const sig = metas.map(m => [m.name, m.count, m.min, m.max, m.dataset, m.created, m.stamped].join(":")).join("|") + "#" + dsMax;
+    const sig = metas.map(m => [m.name, m.count, m.min, m.max, m.dataset, m.created, m.stamped].join(":")).join("|") + "#" + dsMax + "#" + (selected || "");
     if (kf.dataset.sig !== sig) {
       kf.dataset.sig = sig;
       const prev = kf.value;
@@ -337,7 +543,6 @@
       });
       kf.value = (prev && [...kf.options].some(o => o.value === prev && !o.disabled)) ? prev : "";
     }
-    // 选好数据集后，默认选中它最新的那份清单（后端已按导出时间倒序）
     if (selected) {
       const mine = metas.filter(m => m.dataset === selected && !m.legacy);
       const want = mine.length ? mine[0].name : "";
@@ -351,7 +556,89 @@
       }
     }
 
+    syncTaskInputs(false);
+    $("taskText").disabled = !$("taskEnable").checked;
+    taskHint(); formatHint(); outHint();
+
+    // pipeline summary and stepper
+    const p = progress();
+    const doneCount = (p.completed || []).length;
+    $("pipelineSummary").textContent = selected
+      ? ("当前数据集：" + selected + " · 已完成 " + doneCount + "/7 步")
+      : "未选择数据集";
+
+    let maxUnlocked = 0;
+    for (let i = 0; i < STEP_IDS.length; i++) {
+      if (stepUnlocked(i)) maxUnlocked = i; else break;
+    }
+    if (activeStep > maxUnlocked) activeStep = maxUnlocked;
+    if (activeStep < 0 || activeStep >= STEP_IDS.length) activeStep = 0;
+
     const job = st.job || {};
+    const busy = !!job.running;
+    const stepper = $("stepper");
+    stepper.innerHTML = "";
+    STEP_IDS.forEach((sid, i) => {
+      const done = stepDone(sid);
+      const unlocked = stepUnlocked(i);
+      const running = busy && job.step === sid;
+      const meta = stepMeta(sid);
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "step-chip"
+        + (done ? " done" : "") + (i === activeStep ? " active" : "")
+        + (running ? " running" : "") + (!unlocked ? " locked" : "");
+      const status = running ? "进行中…" : (done ? "✓ 已完成" : (unlocked ? (i === activeStep ? "当前步骤" : "待执行") : "锁定"));
+      chip.innerHTML = '<span class="num">' + STEP_NUMS[i] + (meta.optional ? ' · 可选' : '') + '</span>'
+        + '<span class="lbl">' + esc(meta.label) + '</span>'
+        + '<span class="st">' + status + '</span>';
+      chip.disabled = !unlocked && !done;
+      chip.title = unlocked ? "查看 / 执行该步骤" : "请先完成前置步骤";
+      chip.onclick = () => {
+        if (!unlocked && !done) return;
+        activeStep = i;
+        render();
+      };
+      stepper.appendChild(chip);
+    });
+
+    STEP_IDS.forEach((sid, i) => {
+      $("panel-" + sid).classList.toggle("active", i === activeStep);
+    });
+
+    // banners showing persisted artifacts for step 4-7
+    const keepRec = stepRec("keep");
+    $("keepCurrent").innerHTML = keepRec && keepRec.keep_file
+      ? "最近导出的 keep 清单：<b>" + esc(keepRec.keep_file) + "</b>"
+        + (keepRec.count != null ? "（" + keepRec.count + " 集）" : "")
+        + (keepRec.completed_at ? " · " + esc(keepRec.completed_at) : "")
+      : "当前数据集尚未导出 keep 清单";
+
+    const rb = p.rebuild || null;
+    if (rb && rb.output) {
+      const fmtLabel = (formats.find(f => f.id === (rb.format || "lerobot_v3")) || {}).label || rb.format;
+      $("rebuildResult").innerHTML = "已重建产物：<b>" + esc(rb.output) + "</b><br>格式：" + esc(fmtLabel)
+        + (rb.task_text ? " · 任务提示已改写为：" + esc(rb.task_text) : "")
+        + (rb.keep_file ? " · keep 清单：" + esc(rb.keep_file) : "");
+      $("verifyTarget").innerHTML = "待校验产物：<b>" + esc(rb.output) + "</b><br>校验脚本："
+        + (rb.format === "openpi_v21" ? "OpenPI 兼容校验（verify_openpi_compat.py）" : "LeRobot v3 校验（verify_clean_dataset.py）");
+      $("packTarget").innerHTML = "待打包产物：<b>" + esc(rb.output) + "</b>";
+    } else {
+      $("rebuildResult").textContent = "尚未重建";
+      $("verifyTarget").textContent = "尚未重建";
+      $("packTarget").textContent = "尚未校验通过";
+    }
+    const verifyRec = stepRec("verify");
+    $("verifyResult").innerHTML = verifyRec && (verifyRec.report || verifyRec.artifact)
+      ? "校验报告：<b>" + esc(verifyRec.report || verifyRec.artifact) + "</b>"
+        + (verifyRec.completed_at ? " · " + esc(verifyRec.completed_at) : "")
+      : "尚未校验";
+    const packRec = stepRec("pack");
+    if (packRec && packRec.archive) {
+      $("packTarget").innerHTML = "归档文件：<b>" + esc(packRec.archive) + "</b>";
+    }
+
+    // job + log panel
     $("jobStep").textContent = job.label || "–";
     $("jobState").innerHTML = job.running ? '<b class="warn">运行中</b>'
       : (job.returncode == null ? "空闲"
@@ -366,86 +653,32 @@
     lg.textContent = (job.log_tail || []).join("\n") || "(暂无日志)";
     if (bottom) lg.scrollTop = lg.scrollHeight;
 
-    const busy = !!job.running;
-    $("btnStop").disabled = !busy;
-    $("btnSaveConfig").disabled = busy;
-    ["btnAudit", "btnQc", "btnReview", "btnKeep", "btnRebuild", "btnVerify", "btnPack"].forEach((id) => {
-      $(id).disabled = busy || !env.ok;
-    });
-    $("btnSetTask").disabled = busy || !env.ok || !selected;
+    // button gating (frontend mirrors backend prerequisites)
+    const commonDisabled = busy || !env.ok || !selected;
+    const setBtn = (id, disabled, text) => {
+      const b = $(id); b.disabled = disabled;
+      if (text) b.textContent = text;
+    };
+    setBtn("btnStop", !busy);
+    setBtn("btnSaveConfig", busy);
+    setBtn("btnAudit", commonDisabled);
+    setBtn("btnQc", commonDisabled || !stepDone("audit"));
+    setBtn("btnReview", commonDisabled || !stepDone("qc"));
+    setBtn("btnReviewDone", commonDisabled || !stepDone("qc") || stepDone("review"),
+           stepDone("review") ? "✓ 人工复核已完成" : "✓ 标记人工复核完成");
+    setBtn("btnKeep", commonDisabled || !stepDone("review"));
+    setBtn("btnRebuild", commonDisabled || !stepDone("keep"));
+    setBtn("btnVerify", commonDisabled || !stepDone("rebuild"));
+    setBtn("btnPack", commonDisabled || !stepDone("verify"));
+
+    if (jobWasRunning && !busy && job.returncode === 0 && selected) {
+      const cur = (state.progress[selected] || {}).current || "audit";
+      const idx = STEP_IDS.indexOf(cur);
+      if (idx >= 0) activeStep = idx;
+    }
+    jobWasRunning = busy;
     if (busy && !timer) timer = setInterval(poll, 2000);
     else if (!busy && timer) { clearInterval(timer); timer = null; }
-  }
-
-  function outHint() {
-    const n = $("outName").value.trim(), h = $("outHint");
-    if (!n) { h.textContent = ""; return; }
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(n)) {
-      h.textContent = "名称不合法：只能用字母/数字/点/下划线/连字符，且以字母或数字开头";
-      h.className = "note err"; return;
-    }
-    const dir = $("outDir").value;
-    if (!dir) { h.textContent = "请先在「目录配置」中添加并选择输出目录"; h.className = "note err"; return; }
-    h.textContent = "将写入：" + dir + "/" + n;
-    h.className = "note";
-  }
-
-  // ---- 任务语言提示 ---------------------------------------------------
-  function curDataset() {
-    return ((state && state.datasets) || []).find(d => d.name === selected) || null;
-  }
-
-  function syncTaskCard() {
-    const ds = curDataset();
-    if (!ds) {
-      $("taskSrc").textContent = "未选择（点上方卡片）";
-      $("taskNow").textContent = "–";
-      $("taskCount").textContent = "–";
-      return;
-    }
-    const tasks = ds.tasks || (ds.task ? [ds.task] : []);
-    $("taskSrc").textContent = ds.name;
-    $("taskNow").textContent = tasks.length ? tasks[0] : "（未声明 / 无 tasks.parquet）";
-    $("taskCount").textContent = tasks.length ? String(tasks.length) : "0";
-    if (taskFor !== ds.name) {           // 换数据集才覆盖输入框，避免打断正在编辑的内容
-      taskFor = ds.name;
-      $("taskText").value = tasks[0] || "";
-      $("taskOut").value = ds.name + "_task_v2";
-      taskHint();
-    }
-  }
-
-  function taskHint() {
-    const t = $("taskText").value.trim(), out = $("taskOut").value.trim(), h = $("taskHint");
-    const bad = (m) => { h.textContent = m; h.className = "note err"; };
-    if (!t) return bad("任务提示不能为空");
-    if (t.length > 120) return bad("任务提示 " + t.length + " 字符，超过上限 120");
-    if (!/^[\x20-\x7E]+$/.test(t)) return bad("只允许 ASCII 可见字符（英文/数字/常用标点）");
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(out)) {
-      return bad("副本名只能用字母/数字/点/下划线/连字符，且以字母或数字开头");
-    }
-    const dir = $("outDir").value;
-    if (!dir) { h.textContent = "请先在「目录配置」中添加并选择输出目录"; h.className = "note err"; return; }
-    h.textContent = "将写入：" + dir + "/" + out + "（" + t.length + " 字符）";
-    h.className = "note";
-  }
-
-  async function saveTask() {
-    const src = $("source").value;
-    if (!src) return setMsg("请先选择一个数据集", "err");
-    const t = $("taskText").value.trim(), out = $("taskOut").value.trim();
-    if (!t) return setMsg("任务提示不能为空", "err");
-    if (!/^[\x20-\x7E]+$/.test(t)) return setMsg("只允许 ASCII 可见字符", "err");
-    if (!confirm("把 " + src + " 的任务指令改为：\n\n  " + t + "\n\n并另存为 " + out + " ？\n"
-        + "（源数据集只读，videos 走硬链接）")) return;
-    const outDir = $("outDir").value;
-    if (!outDir) return setMsg("请先配置并选择输出目录", "err");
-    $("btnSetTask").disabled = true;
-    try {
-      await post("set_task", { source: src, task: t, output_name: out, output_dir: outDir });
-    } finally {
-      $("btnSetTask").disabled = false;
-    }
   }
 
   async function post(path, body) {
@@ -464,25 +697,57 @@
     }
   }
 
-  function run(step) {
-    const src = $("source").value, out = $("outName").value.trim();
-    const outDir = $("outDir").value;
-    if (!src) return setMsg("请先选择一个数据集", "err");
-    const needsOut = step === "rebuild" || step === "verify" || step === "pack";
-    if (needsOut && !out) return setMsg("请填写输出数据集名", "err");
-    if (needsOut && !outDir) return setMsg("请先配置并选择输出目录", "err");
-    if (step === "rebuild" && !confirm("确认从 " + src + " 重建为 " + outDir + "/" + out + " ？")) return;
-    if (step === "verify" && !confirm("确认校验 " + outDir + "/" + out + " ？")) return;
-    if (step === "keep" && !confirm("按 " + src + " 当前的复核决策导出 keep 清单？\n"
-        + "（只有被标为 DROP 的 episode 会被剔除；\n"
-        + "文件名为 keep_original_episode_ids_" + src + "_<导出时间>.txt，不会覆盖旧清单）")) return;
-    post("run", { step, source: src, output_name: out, output_dir: outDir, keep_file: $("keepFile").value });
+  function confirmInvalidate(step) {
+    const idx = STEP_IDS.indexOf(step);
+    const anyDone = STEP_IDS.some((sid, j) => j >= idx && stepDone(sid));
+    if (!anyDone) return true;
+    return confirm("重新执行「" + stepMeta(step).label + "」会重置该步骤及后续步骤的完成状态，继续？");
   }
 
-  // 把复核页切到当前数据集：复核页与清洗页共用同一份决策文件
+  function run(step) {
+    const src = $("source").value;
+    if (!src) { setMsg("请先选择一个数据集", "err"); return; }
+    const idx = STEP_IDS.indexOf(step);
+    if (idx > 0 && !stepDone(STEP_IDS[idx - 1])) {
+      setMsg("前置步骤未完成：请先完成「" + stepMeta(STEP_IDS[idx - 1]).label + "」", "err");
+      return;
+    }
+    if (!confirmInvalidate(step)) return;
+    const payload = { step, source: src };
+    if (step === "rebuild") {
+      const out = $("outName").value.trim();
+      const outDir = $("outDir").value;
+      if (!out || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(out)) {
+        setMsg("请填写合法的输出数据集名", "err"); return;
+      }
+      if (!outDir) { setMsg("请先配置并选择输出目录", "err"); return; }
+      payload.output_name = out;
+      payload.output_dir = outDir;
+      payload.keep_file = $("keepFile").value;
+      payload.output_format = $("outFormat").value || "lerobot_v3";
+      if ($("taskEnable").checked) {
+        const t = $("taskText").value.trim();
+        if (!t) { setMsg("任务提示不能为空", "err"); return; }
+        if (!/^[\x20-\x7E]+$/.test(t)) { setMsg("任务提示只允许 ASCII 可见字符", "err"); return; }
+        payload.task_text = t;
+      }
+      const fmtSel = $("outFormat");
+      const fmtLabel = fmtSel.options[fmtSel.selectedIndex] ? fmtSel.options[fmtSel.selectedIndex].textContent : payload.output_format;
+      let msg = "确认从 " + src + " 重建为 " + outDir + "/" + out + " ？\n\n输出格式：" + fmtLabel;
+      if (payload.task_text) msg += "\n任务提示改为：" + payload.task_text;
+      if (payload.keep_file) msg += "\nkeep 清单：" + payload.keep_file;
+      if (!confirm(msg)) return;
+    } else if (step === "keep") {
+      if (!confirm("按 " + src + " 当前的复核决策导出 keep 清单？\n"
+          + "（只有被标为 DROP 的 episode 会被剔除；\n"
+          + "文件名为 keep_original_episode_ids_" + src + "_<导出时间>.txt，不会覆盖旧清单）")) return;
+    }
+    post("run", payload);
+  }
+
   async function openReview() {
     const src = $("source").value;
-    if (!src) return setMsg("请先选择一个数据集", "err");
+    if (!src) { setMsg("请先选择一个数据集", "err"); return; }
     setMsg("正在把复核页切到 " + src + " …");
     try {
       const r = await fetch("/api/select_dataset", {
@@ -498,6 +763,14 @@
     } catch (e) {
       setMsg("请求失败：" + e, "err");
     }
+  }
+
+  async function markReviewDone() {
+    const src = $("source").value;
+    if (!src) { setMsg("请先选择一个数据集", "err"); return; }
+    if (!confirm("确认已完成 " + src + " 的人工复核？\n"
+        + "后续第④–⑦步将基于当前已保存的 KEEP/DROP 决策执行。")) return;
+    await post("review_done", { source: src });
   }
 
   async function saveConfig() {
@@ -516,11 +789,16 @@
   }
 
   $("scanFilter").onchange = () => { scanFilterVal = $("scanFilter").value; render(); };
-  $("outDir").onchange = () => { outHint(); taskHint(); };
+  $("outDir").onchange = () => { outHint(); };
+  $("outName").oninput = outHint;
+  $("outFormat").onchange = formatHint;
+  $("taskEnable").onchange = () => { $("taskText").disabled = !$("taskEnable").checked; taskHint(); };
+  $("taskText").oninput = taskHint;
   $("btnSaveConfig").onclick = saveConfig;
   $("btnAudit").onclick = () => run("audit");
   $("btnQc").onclick = () => run("qc");
   $("btnReview").onclick = openReview;
+  $("btnReviewDone").onclick = markReviewDone;
   $("btnKeep").onclick = () => run("keep");
   $("btnRebuild").onclick = () => run("rebuild");
   $("btnVerify").onclick = () => run("verify");
@@ -532,10 +810,6 @@
       setTimeout(() => { $("btnRefresh").disabled = false; }, 1200);
     }
   };
-  $("outName").oninput = outHint;
-  $("btnSetTask").onclick = saveTask;
-  $("taskText").oninput = taskHint;
-  $("taskOut").oninput = taskHint;
 
   poll();
   setInterval(poll, 5000);

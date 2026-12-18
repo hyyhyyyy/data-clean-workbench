@@ -14,6 +14,9 @@ import argparse
 import json
 import math
 import os
+import shutil
+import subprocess
+import sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -38,6 +41,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--eval-fraction", type=float, default=0.10)
     parser.add_argument("--decode-block", type=int, default=64)
     parser.add_argument("--tolerance-s", type=float, default=0.015)
+    parser.add_argument("--task-text", default=None,
+                        help="Optional replacement task prompt for the whole dataset")
+    parser.add_argument("--format", choices=("lerobot_v3", "openpi_v21"), default="lerobot_v3",
+                        help="Final output format; openpi_v21 converts after rebuilding v3")
     return parser.parse_args()
 
 
@@ -76,6 +83,23 @@ def main() -> None:
     if not 0.0 < args.eval_fraction < 1.0:
         raise ValueError("--eval-fraction must be in (0, 1)")
     repo_id = args.repo_id or f"local/{output.name}"
+    task_override = None
+    if args.task_text is not None:
+        task_override = str(args.task_text).strip()
+        if not task_override:
+            raise ValueError("--task-text cannot be empty")
+        if len(task_override) > 120:
+            raise ValueError("--task-text exceeds 120 characters")
+        if any(not (32 <= ord(c) <= 126) for c in task_override):
+            raise ValueError("--task-text must contain ASCII visible characters only")
+
+    stage = None
+    work_output = output
+    if args.format == "openpi_v21":
+        stage = output.parent / f".{output.name}.v3_stage"
+        if stage.exists():
+            raise FileExistsError(f"Refusing to overwrite existing staging dir: {stage}")
+        work_output = stage
 
     info = json.loads((source / "meta" / "info.json").read_text(encoding="utf-8"))
     data_table = read_tree(source / "data")
@@ -140,13 +164,27 @@ def main() -> None:
     eval_old = [int(v) for v in shuffled[-n_eval:]]
     ordered_old = train_old + eval_old
 
+    episode_tasks: dict[int, str] = {}
+    for old_ep in ordered_old:
+        task_values = episode_rows[old_ep].get("tasks") or [default_task]
+        episode_tasks[old_ep] = task_override or str(task_values[0])
+    effective_task = ""
+    if args.format == "openpi_v21":
+        unique_tasks = sorted(set(episode_tasks.values()))
+        if len(unique_tasks) != 1:
+            raise ValueError(
+                "OpenPI-compatible conversion needs exactly one task prompt; "
+                f"found {len(unique_tasks)}. Provide --task-text to unify them."
+            )
+        effective_task = unique_tasks[0]
+
     features = {k: v for k, v in info["features"].items() if k not in AUTOMATIC_KEYS}
     video_keys = [k for k, v in features.items() if v.get("dtype") == "video"]
     non_video_keys = [k for k, v in features.items() if v.get("dtype") not in {"video", "image"}]
 
     dataset = LeRobotDataset.create(
         repo_id=repo_id,
-        root=output,
+        root=work_output,
         fps=int(info["fps"]),
         features=features,
         robot_type=info.get("robot_type"),
@@ -162,8 +200,7 @@ def main() -> None:
         for new_ep, old_ep in enumerate(ordered_old):
             rows = grouped[old_ep]
             ep_meta = episode_rows[old_ep]
-            task_values = ep_meta.get("tasks") or [default_task]
-            task = str(task_values[0])
+            task = episode_tasks[old_ep]
             mapping.append(
                 {
                     "old_episode_index": old_ep,
@@ -213,6 +250,25 @@ def main() -> None:
     finally:
         dataset.finalize()
 
+    if args.format == "openpi_v21":
+        converter = Path(__file__).with_name("convert_lerobot_v3_to_openpi_v21.py")
+        if not converter.exists():
+            raise FileNotFoundError(f"Missing converter script: {converter}")
+        cmd = [
+            sys.executable, str(converter),
+            "--source", str(work_output),
+            "--output", str(output),
+        ]
+        if effective_task:
+            cmd += ["--task", effective_task]
+        try:
+            subprocess.run(cmd, check=True)
+        except Exception:
+            print(f"OpenPI conversion failed; rebuilt v3 staging kept for diagnosis: {work_output}",
+                  flush=True)
+            raise
+        shutil.rmtree(work_output, ignore_errors=True)
+
     manifest = {
         "source": str(source),
         "output": str(output),
@@ -222,6 +278,9 @@ def main() -> None:
         "train_count": len(train_old),
         "eval_count": len(eval_old),
         "mapping": mapping,
+        "format": args.format,
+        "task_override": task_override,
+        "effective_task": effective_task or None,
         "note": "Eval episodes are intentionally written last so LeRobot eval_split=0.1 selects them.",
     }
     manifest_path.parent.mkdir(parents=True, exist_ok=True)

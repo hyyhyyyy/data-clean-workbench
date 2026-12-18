@@ -43,13 +43,27 @@ LOG_DIR = wb_config.APP_DIR / "runtime" / "logs"  # legacy alias; use _log_dir(c
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
+STEP_ORDER = ["audit", "qc", "review", "keep", "rebuild", "verify", "pack"]
+STEP_LABELS = {
+    "audit": "只读审计",
+    "qc": "QC 信号 + 复核素材",
+    "review": "人工复核",
+    "keep": "导出 keep 清单",
+    "rebuild": "重建（可改 task / 转格式）",
+    "verify": "技术硬校验",
+    "pack": "打包 tar.zst + sha256",
+}
 STEPS = {
-    "audit": ("audit_dataset.py", "只读审计"),
-    "qc": (None, "QC 信号 + 复核素材"),
-    "keep": (None, "导出 keep 清单"),
-    "rebuild": ("rebuild_clean_dataset.py", "重建干净副本"),
-    "verify": ("verify_clean_dataset.py", "技术硬校验"),
-    "pack": (None, "打包 tar.zst + sha256"),
+    "audit": ("audit_dataset.py", STEP_LABELS["audit"]),
+    "qc": (None, STEP_LABELS["qc"]),
+    "keep": (None, STEP_LABELS["keep"]),
+    "rebuild": ("rebuild_clean_dataset.py", STEP_LABELS["rebuild"]),
+    "verify": ("verify_clean_dataset.py", STEP_LABELS["verify"]),
+    "pack": (None, STEP_LABELS["pack"]),
+}
+FORMATS = {
+    "lerobot_v3": "保持 LeRobot v3",
+    "openpi_v21": "OpenPI 兼容（LeRobot v2.0 目录布局）",
 }
 
 
@@ -156,13 +170,18 @@ def env_check(cfg: dict | None = None) -> dict:
         if not info.get(key):
             res["missing"].append(label)
     sc = _scripts(cfg)
-    for s in ("audit_dataset.py", "rebuild_clean_dataset.py", "verify_clean_dataset.py"):
+    for s in ("audit_dataset.py", "rebuild_clean_dataset.py", "verify_clean_dataset.py",
+              "convert_lerobot_v3_to_openpi_v21.py", "verify_openpi_compat.py"):
         if not (sc / s).exists():
             res["missing"].append(f"脚本缺失 {s}")
     gen = _generic_scripts(cfg)
     for s in ("generic_qc_assets.py", "export_keep.py"):
         if not (gen / s).exists():
             res["missing"].append(f"脚本缺失 {s}")
+    info["ffmpeg"] = shutil.which("ffmpeg")
+    res["detail"] = info
+    if not info["ffmpeg"]:
+        res["missing"].append("ffmpeg（重建 / 格式转换需要）")
     res["ok"] = not res["missing"]
     return res
 
@@ -430,6 +449,232 @@ def keep_file_meta(cfg: dict | None = None) -> list[dict]:
     out.sort(key=lambda m: m["created"] or "", reverse=True)
     out.sort(key=lambda m: (m["legacy"], m["dataset"] or "~"))
     return out
+
+
+# --------------------------------------------------------------------------
+# pipeline progress（按数据集持久化 7 步状态，并作为前后端门禁依据）
+# --------------------------------------------------------------------------
+_PROGRESS_LOCK = threading.Lock()
+
+
+def _now_text() -> str:
+    return time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _progress_path(dataset: str, cfg: dict) -> Path:
+    return _manifest_dir(cfg) / f"pipeline_progress_{dataset}.json"
+
+
+def _load_progress_raw(dataset: str, cfg: dict) -> dict:
+    path = _progress_path(dataset, cfg)
+    data: dict = {}
+    if path.exists():
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                data = raw
+        except (OSError, json.JSONDecodeError):
+            data = {}
+    if not isinstance(data.get("steps"), dict):
+        data["steps"] = {}
+    data["dataset"] = dataset
+    return data
+
+
+def _save_progress_raw(dataset: str, cfg: dict, data: dict) -> None:
+    path = _progress_path(dataset, cfg)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data["dataset"] = dataset
+    data["updated_at"] = _now_text()
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _progress_artifact_ok(step: str, rec: dict | None, cfg: dict) -> bool:
+    if not isinstance(rec, dict) or not rec.get("done", True):
+        return False
+    if step == "review":
+        return True
+    if step == "audit":
+        p = rec.get("artifact")
+        return bool(p and Path(str(p)).exists())
+    if step == "qc":
+        p = rec.get("artifact")
+        if p and Path(str(p)).exists():
+            return True
+        ro = _review_ops()
+        if ro is not None:
+            try:
+                rd = ro.review_dir(str(rec.get("dataset") or ""), cfg)
+            except Exception:
+                return False
+            return (rd / "semantic_qc.csv").exists()
+        return False
+    if step == "keep":
+        p = rec.get("artifact")
+        if p and Path(str(p)).exists():
+            return True
+        kf = rec.get("keep_file")
+        return bool(kf and (_manifest_dir(cfg) / str(kf)).exists())
+    if step == "rebuild":
+        out = rec.get("output")
+        return bool(out and (Path(str(out)) / "meta" / "info.json").exists())
+    if step == "verify":
+        report = rec.get("report") or rec.get("artifact")
+        return bool(report and Path(str(report)).exists())
+    if step == "pack":
+        archive = rec.get("archive") or rec.get("artifact")
+        return bool(archive and Path(str(archive)).exists())
+    return False
+
+
+def get_progress(dataset: str, cfg: dict | None = None,
+                 keep_meta: list[dict] | None = None) -> dict:
+    """Return the merged persisted + legacy-detected progress for one dataset."""
+    cfg = cfg or load_config()
+    raw_exists = _progress_path(dataset, cfg).exists()
+    raw = _load_progress_raw(dataset, cfg)
+    steps: dict = {k: dict(v) for k, v in (raw.get("steps") or {}).items()
+                   if isinstance(v, dict)}
+    for rec in steps.values():
+        rec.setdefault("dataset", dataset)
+
+    # Backward-compatible detection for artifacts created before progress
+    # tracking.  Only do this when no progress file exists yet; once a state
+    # file is written, re-running an earlier step must not resurrect cleared
+    # downstream artifacts.
+    if not raw_exists and "audit" not in steps:
+        report = _reports_dir(cfg) / f"raw_audit_{dataset}.json"
+        if report.exists():
+            steps["audit"] = {
+                "done": True, "dataset": dataset, "artifact": str(report),
+                "completed_at": time.strftime("%Y-%m-%d %H:%M:%S",
+                                              time.localtime(report.stat().st_mtime)),
+                "source": "detected",
+            }
+    if not raw_exists and "qc" not in steps:
+        ro = _review_ops()
+        if ro is not None:
+            try:
+                qc_path = ro.review_dir(dataset, cfg) / "semantic_qc.csv"
+            except Exception:
+                qc_path = None
+            if qc_path and qc_path.exists():
+                steps["qc"] = {
+                    "done": True, "dataset": dataset, "artifact": str(qc_path),
+                    "review_dir": str(qc_path.parent),
+                    "completed_at": time.strftime("%Y-%m-%d %H:%M:%S",
+                                                  time.localtime(qc_path.stat().st_mtime)),
+                    "source": "detected",
+                }
+    if not raw_exists and "keep" not in steps:
+        metas = keep_meta if keep_meta is not None else keep_file_meta(cfg)
+        for m in metas:
+            if m.get("dataset") == dataset and not m.get("legacy"):
+                kp = _manifest_dir(cfg) / m["name"]
+                if kp.exists():
+                    steps["keep"] = {
+                        "done": True, "dataset": dataset, "artifact": str(kp),
+                        "keep_file": m["name"], "count": m.get("count"),
+                        "completed_at": m.get("created") or _now_text(),
+                        "source": "detected",
+                    }
+                    if "review" not in steps:
+                        steps["review"] = {
+                            "done": True, "dataset": dataset,
+                            "completed_at": m.get("created") or _now_text(),
+                            "source": "inferred_from_keep",
+                        }
+                    break
+
+    # Keep only a valid contiguous prefix: later steps stay locked if an earlier
+    # artifact is missing or was invalidated.
+    cleaned: dict = {}
+    for step in STEP_ORDER:
+        rec = steps.get(step)
+        if rec is None:
+            break
+        rec["done"] = True
+        if not _progress_artifact_ok(step, rec, cfg):
+            break
+        cleaned[step] = rec
+
+    completed = [s for s in STEP_ORDER if s in cleaned]
+    current = next((s for s in STEP_ORDER if s not in cleaned), None)
+    result = {
+        "dataset": dataset,
+        "steps": cleaned,
+        "completed": completed,
+        "current": current,
+        "updated_at": raw.get("updated_at"),
+    }
+    if "rebuild" in cleaned:
+        rec = cleaned["rebuild"]
+        result["rebuild"] = {
+            "output": rec.get("output"),
+            "output_name": rec.get("output_name"),
+            "output_dir": rec.get("output_dir"),
+            "format": rec.get("format") or "lerobot_v3",
+            "task_text": rec.get("task_text"),
+            "keep_file": rec.get("keep_file"),
+            "manifest": rec.get("manifest"),
+        }
+    return result
+
+
+def mark_step_done(dataset: str, step: str, meta: dict | None = None,
+                   cfg: dict | None = None) -> None:
+    """Mark a step complete and invalidate all downstream steps."""
+    if step not in STEP_ORDER:
+        raise ValueError(f"unknown step: {step}")
+    cfg = cfg or load_config()
+    with _PROGRESS_LOCK:
+        current = get_progress(dataset, cfg)
+        steps = {k: dict(v) for k, v in current["steps"].items()}
+        idx = STEP_ORDER.index(step)
+        for later in STEP_ORDER[idx:]:
+            steps.pop(later, None)
+        rec = dict(meta or {})
+        rec.pop("label", None)
+        rec.pop("step", None)
+        rec["done"] = True
+        rec["dataset"] = dataset
+        rec["completed_at"] = _now_text()
+        steps[step] = rec
+        data = {"dataset": dataset, "steps": steps}
+        _save_progress_raw(dataset, cfg, data)
+
+
+def mark_review_done(source: str, cfg: dict | None = None) -> dict:
+    cfg = cfg or load_config()
+    if not find_dataset(source, cfg):
+        return {"ok": False, "message": f"数据源 {source!r} 不在扫描清单中，请先刷新扫描"}
+    progress = get_progress(source, cfg)
+    if "qc" not in progress["completed"]:
+        return {"ok": False, "message": "请先完成第②步「QC 信号 + 复核素材」"}
+    mark_step_done(source, "review", {
+        "source": "manual_confirm",
+        "note": "人工复核已确认完成",
+    }, cfg)
+    return {"ok": True, "message": f"已标记 {source} 的人工复核完成"}
+
+
+def _require_previous(source: str, step: str, cfg: dict) -> tuple[bool, str]:
+    """Verify the immediately preceding pipeline step is complete."""
+    if step not in STEP_ORDER:
+        return False, f"未知步骤 {step}"
+    idx = STEP_ORDER.index(step)
+    if idx == 0:
+        return True, ""
+    if not source:
+        return False, "缺少数据源参数"
+    progress = get_progress(source, cfg)
+    prev = STEP_ORDER[idx - 1]
+    if prev not in progress["completed"]:
+        return False, (f"前置步骤未完成：请先完成第{idx}步"
+                       f"「{STEP_LABELS[prev]}」")
+    return True, ""
 
 
 def choose_output_dir(cfg: dict | None, output_dir: str | None = None) -> Path:
@@ -815,6 +1060,13 @@ class CleanJob:
             self.info["returncode"] = rc
             self.info["finished_at"] = time.time()
             self.info["message"] = "完成（退出码 0）" if rc == 0 else f"失败（退出码 {rc}）"
+        if rc == 0:
+            try:
+                _record_job_success(dict(self.info))
+            except Exception:
+                # A progress-write failure must not crash the watcher thread or
+                # hide the job's return code.
+                pass
 
     def stop(self) -> tuple[bool, str]:
         with self.lock:
@@ -832,6 +1084,18 @@ class CleanJob:
 
 
 JOB = CleanJob()
+
+
+def _record_job_success(info: dict) -> None:
+    step = str(info.get("step") or "")
+    params = dict(info.get("params") or {})
+    source = str(params.get("source") or "")
+    if step not in STEP_ORDER or step == "review" or not source:
+        return
+    meta = dict(params)
+    meta["log_path"] = info.get("log_path")
+    meta["returncode"] = info.get("returncode")
+    mark_step_done(source, step, meta)
 
 
 def _build_command(step: str, params: dict, cfg: dict):
@@ -865,6 +1129,9 @@ def _build_command(step: str, params: dict, cfg: dict):
         src = find_dataset(src_name, cfg)
         if not src:
             return False, f"数据源 {src_name!r} 不在扫描清单中，请先刷新扫描", None, None, {}
+        ok, msg = _require_previous(src_name, step, cfg)
+        if not ok:
+            return False, msg, None, None, {}
         ro = _review_ops()
         if ro is None:
             return False, "找不到 review_ops，无法定位该数据集的复核目录", None, None, {}
@@ -893,6 +1160,9 @@ def _build_command(step: str, params: dict, cfg: dict):
         src = find_dataset(src_name, cfg)
         if not src:
             return False, f"数据源 {src_name!r} 不在扫描清单中，请先刷新扫描", None, None, {}
+        ok, msg = _require_previous(src_name, step, cfg)
+        if not ok:
+            return False, msg, None, None, {}
         ro = _review_ops()
         if ro is None:
             return False, "找不到 review_ops，无法定位决策文件", None, None, {}
@@ -920,6 +1190,25 @@ def _build_command(step: str, params: dict, cfg: dict):
         src = find_dataset(src_name, cfg)
         if not src:
             return False, f"数据源 {src_name!r} 不在扫描清单中", None, None, {}
+        ok, msg = _require_previous(src_name, step, cfg)
+        if not ok:
+            return False, msg, None, None, {}
+        output_format = (params.get("output_format") or "lerobot_v3").strip()
+        if output_format not in FORMATS:
+            return False, f"未知的输出格式 {output_format!r}", None, None, {}
+        task_text = str(params.get("task_text") or "").strip()
+        if task_text:
+            ok, why = validate_task_text(task_text)
+            if not ok:
+                return False, why, None, None, {}
+            uniq = {t for t in read_tasks(Path(src["path"])) if t}
+            if len(uniq) > 1:
+                return False, (f"该数据集有 {len(uniq)} 条不同任务提示，"
+                               "只支持整库一句；请先拆分或选择单任务数据集"), None, None, {}
+            ep_uniq = episode_tasks(Path(src["path"]))
+            if len(ep_uniq) > 1:
+                return False, (f"meta/episodes 里有 {len(ep_uniq)} 条不同任务提示，"
+                               "只支持整库一句"), None, None, {}
         if not NAME_RE.match(out_name):
             return False, ("输出名只能用字母/数字/点/下划线/连字符，且以字母或数字开头"
                            "（≤64 字符）"), None, None, {}
@@ -945,7 +1234,10 @@ def _build_command(step: str, params: dict, cfg: dict):
                "--seed", str(int(params.get("seed") or 1000)),
                "--eval-fraction", str(float(params.get("eval_fraction") or 0.10)),
                "--decode-block", str(int(params.get("decode_block") or 64)),
-               "--tolerance-s", "0.015"]
+               "--tolerance-s", "0.015",
+               "--format", output_format]
+        if task_text:
+            cmd += ["--task-text", task_text]
         keep = (params.get("keep_file") or "").strip()
         if keep:
             kp = _manifest_dir(cfg) / keep
@@ -988,19 +1280,27 @@ def _build_command(step: str, params: dict, cfg: dict):
         log = _log_dir(cfg) / f"rebuild_{out_name}_{time.strftime('%Y%m%d_%H%M%S')}.log"
         return True, "", cmd, log, {"label": STEPS["rebuild"][1], "step": step,
                                     "source": src_name, "source_path": src["path"],
-                                    "output": str(target), "repo_id": f"local/{out_name}",
+                                    "output": str(target), "output_name": out_name,
+                                    "output_dir": str(target.parent),
+                                    "repo_id": f"local/{out_name}",
                                     "manifest": str(manifest),
+                                    "format": output_format,
+                                    "task_text": task_text or None,
                                     "keep_file": keep or None}
 
     # ---- verify --------------------------------------------------------
     if step == "verify":
-        # target may be a freshly rebuilt dataset that is not in the scan cache yet
-        try:
-            target = locate_dataset(out_name, cfg, out_dir) if out_name else None
-        except ValueError as exc:
-            return False, str(exc), None, None, {}
-        if target is None or not (target / "meta" / "info.json").exists():
-            return False, f"找不到数据集 {out_name!r}（既不在扫描清单，也没有 meta/info.json）", None, None, {}
+        ok, msg = _require_previous(src_name, step, cfg)
+        if not ok:
+            return False, msg, None, None, {}
+        progress = get_progress(src_name, cfg)
+        rebuild = progress.get("rebuild") or {}
+        target_s = rebuild.get("output")
+        if not target_s or not (Path(target_s) / "meta" / "info.json").exists():
+            return False, ("找不到第⑤步重建产物（meta/info.json 不存在）；"
+                           "请重新完成第⑤步重建"), None, None, {}
+        target = Path(target_s)
+        fmt = rebuild.get("format") or "lerobot_v3"
         try:
             info = json.loads((target / "meta" / "info.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -1008,32 +1308,48 @@ def _build_command(step: str, params: dict, cfg: dict):
         exp_ep = int(params.get("expected_episodes") or info.get("total_episodes") or 0)
         exp_fr = int(params.get("expected_frames") or info.get("total_frames") or 0)
         if exp_ep <= 0 or exp_fr <= 0:
-            return False, "无法确定期望的 episode/帧数，请在页面填写", None, None, {}
+            return False, "无法确定期望的 episode/帧数，请先检查重建产物", None, None, {}
         report = _reports_dir(cfg) / f"clean_verify_{target.name}.json"
         report.parent.mkdir(parents=True, exist_ok=True)
-        cmd = [py, str(sc / "verify_clean_dataset.py"),
-               "--root", str(target),
-               "--repo-id", f"local/{target.name}",
-               "--report", str(report),
-               "--expected-episodes", str(exp_ep),
-               "--expected-frames", str(exp_fr),
-               "--decode-samples", str(int(params.get("decode_samples") or 32)),
-               "--seed", "1000"]
+        if fmt == "openpi_v21":
+            script = sc / "verify_openpi_compat.py"
+            cmd = [py, str(script),
+                   "--root", str(target),
+                   "--report", str(report),
+                   "--expected-episodes", str(exp_ep),
+                   "--expected-frames", str(exp_fr),
+                   "--decode-samples", str(int(params.get("decode_samples") or 32)),
+                   "--seed", "1000"]
+        else:
+            script = sc / "verify_clean_dataset.py"
+            cmd = [py, str(script),
+                   "--root", str(target),
+                   "--repo-id", f"local/{target.name}",
+                   "--report", str(report),
+                   "--expected-episodes", str(exp_ep),
+                   "--expected-frames", str(exp_fr),
+                   "--decode-samples", str(int(params.get("decode_samples") or 32)),
+                   "--seed", "1000"]
         log = _log_dir(cfg) / f"verify_{target.name}_{time.strftime('%Y%m%d_%H%M%S')}.log"
         return True, "", cmd, log, {"label": STEPS["verify"][1], "step": step,
+                                    "source": src_name,
                                     "target": str(target),
+                                    "format": fmt,
                                     "expected_episodes": exp_ep,
                                     "expected_frames": exp_fr,
-                                    "artifact": str(report)}
+                                    "artifact": str(report), "report": str(report)}
 
     # ---- pack ----------------------------------------------------------
     if step == "pack":
-        try:
-            target = locate_dataset(out_name, cfg, out_dir) if out_name else None
-        except ValueError as exc:
-            return False, str(exc), None, None, {}
-        if target is None or not target.is_dir():
-            return False, f"找不到数据集 {out_name!r}", None, None, {}
+        ok, msg = _require_previous(src_name, step, cfg)
+        if not ok:
+            return False, msg, None, None, {}
+        progress = get_progress(src_name, cfg)
+        rebuild = progress.get("rebuild") or {}
+        target_s = rebuild.get("output")
+        if not target_s or not Path(target_s).is_dir():
+            return False, "找不到第⑤步重建产物，请重新完成重建", None, None, {}
+        target = Path(target_s)
         archive_dir = _archive_dir(cfg)
         archive_dir.mkdir(parents=True, exist_ok=True)
         archive = archive_dir / f"{target.name}.tar.zst"
@@ -1047,7 +1363,9 @@ def _build_command(step: str, params: dict, cfg: dict):
         cmd = ["bash", "-lc", inner]
         log = _log_dir(cfg) / f"pack_{target.name}_{time.strftime('%Y%m%d_%H%M%S')}.log"
         return True, "", cmd, log, {"label": STEPS["pack"][1], "step": step,
-                                    "target": str(target), "artifact": str(archive)}
+                                    "source": src_name,
+                                    "target": str(target),
+                                    "artifact": str(archive), "archive": str(archive)}
 
 
 # --------------------------------------------------------------------------
@@ -1056,6 +1374,12 @@ def _build_command(step: str, params: dict, cfg: dict):
 def status() -> dict:
     cfg = load_config()
     env = env_check(cfg)
+    datasets = scan_datasets(cfg)
+    keep_meta = keep_file_meta(cfg)
+    progress = {
+        d["name"]: get_progress(d["name"], cfg, keep_meta=keep_meta)
+        for d in datasets
+    }
     return {
         "env": env,
         "config": {
@@ -1071,10 +1395,18 @@ def status() -> dict:
             "python": _py(cfg),
             "scan_ttl_s": cfg.get("scan_ttl_s", 300),
         },
-        "datasets": scan_datasets(cfg),
+        "datasets": datasets,
         "keep_files": list_keep_files(cfg),
-        "keep_file_meta": keep_file_meta(cfg),
+        "keep_file_meta": keep_meta,
         "task_map": load_task_map(cfg),
-        "steps": [{"id": k, "label": v[1]} for k, v in STEPS.items()],
+        "steps": [
+            {"id": step, "label": STEP_LABELS[step],
+             "optional": step == "pack"}
+            for step in STEP_ORDER
+        ],
+        "formats": [
+            {"id": key, "label": label} for key, label in FORMATS.items()
+        ],
+        "progress": progress,
         "job": JOB.status(),
     }

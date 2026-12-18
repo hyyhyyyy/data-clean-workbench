@@ -646,6 +646,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "message": msg}, 400)
             clean_ops.scan_datasets(cfg, force=True)
             return self._json({"ok": True, "message": msg})
+        if route == "review_done":
+            res = clean_ops.mark_review_done(body.get("source", ""))
+            return self._json(res, 200 if res.get("ok") else 400)
         if route == "set_task":
             res = clean_ops.set_task_prompt(body.get("source", ""),
                                             body.get("task", ""),
@@ -658,6 +661,8 @@ class Handler(BaseHTTPRequestHandler):
                 "output_name": body.get("output_name", ""),
                 "output_dir": body.get("output_dir", ""),
                 "keep_file": body.get("keep_file", ""),
+                "task_text": body.get("task_text", ""),
+                "output_format": body.get("output_format", "lerobot_v3"),
                 "seed": body.get("seed"),
                 "eval_fraction": body.get("eval_fraction"),
                 "decode_block": body.get("decode_block"),

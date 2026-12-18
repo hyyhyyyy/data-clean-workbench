@@ -110,12 +110,23 @@ def main() -> None:
     sample_indices = sorted({0, len(dataset) - 1, *[int(v) for v in random_indices]})
     decoded = []
     video_keys = [k for k, v in info["features"].items() if v.get("dtype") == "video"]
+    expected_shapes = {}
+    for key in video_keys:
+        shape = tuple(info["features"][key].get("shape") or [])
+        if len(shape) == 3:
+            if shape[0] in (1, 3, 4):
+                expected_shapes[key] = shape
+            else:
+                expected_shapes[key] = (shape[2], shape[0], shape[1])
+        else:
+            expected_shapes[key] = None
     for idx in sample_indices:
         sample = dataset[idx]
         for key in video_keys:
             image = sample[key]
-            if tuple(image.shape) != (3, 480, 640):
-                raise RuntimeError(f"Sample {idx} {key} shape={tuple(image.shape)}")
+            want = expected_shapes.get(key)
+            if want is not None and tuple(image.shape) != want:
+                raise RuntimeError(f"Sample {idx} {key} shape={tuple(image.shape)}, expected {want}")
             if not np.isfinite(image.cpu().numpy()).all():
                 raise RuntimeError(f"Sample {idx} {key} contains non-finite values")
         decoded.append(
